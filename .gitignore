@@ -1,0 +1,15 @@
+﻿# .NET / C#
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Node / React (para el frontend)
+node_modules/
+dist/
+.env
+
+# Otros
+.DS_Store
+Thumbs.db
