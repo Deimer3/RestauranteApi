@@ -85,6 +85,7 @@ namespace RestauranteApi.Models
     public class PedidoDetalle
     {
         [Key, Column("id")] public int Id { get; set; }
+        [Column("estado")] public string Estado { get; set; } = "EnPreparacion";
         [Column("pedido_id")] public int PedidoId { get; set; }
         [Column("plato_id")] public int PlatoId { get; set; }
         [Column("cantidad")] public int Cantidad { get; set; } = 1;

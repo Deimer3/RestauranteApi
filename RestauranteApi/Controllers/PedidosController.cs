@@ -51,6 +51,7 @@ namespace RestauranteApi.Controllers
                         d.Cantidad,
                         d.PrecioUnitario,
                         d.Subtotal,
+                        d.Estado,
                         d.ComponentesExcluidos,
                         d.Observaciones
                     })
@@ -65,30 +66,26 @@ namespace RestauranteApi.Controllers
         public async Task<IActionResult> CrearPedido([FromBody] CrearPedidoDto dto)
         {
             if (dto.Detalles == null || !dto.Detalles.Any())
-                return BadRequest("El pedido debe incluir al menos un plato.");
+                return BadRequest("El pedido debe contener al menos un plato.");
 
-            var platoIds = dto.Detalles.Select(d => d.PlatoId).Distinct().ToList();
-            var platosDb = await _context.Platos.Where(p => platoIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
-
-            if (platosDb.Count != platoIds.Count)
-                return BadRequest("Uno o más platos no existen.");
-
-            int maxTiempoMin = 0;
-            decimal totalPedido = 0;
-            var detalles = new List<PedidoDetalle>();
+            // 1. Calcular los nuevos detalles y su subtotal
+            var nuevosDetalles = new List<PedidoDetalle>();
+            decimal totalAdicional = 0;
+            int tiempoMaxPreparacion = 0;
 
             foreach (var item in dto.Detalles)
             {
-                var plato = platosDb[item.PlatoId];
-                if (!plato.Disponible)
-                    return BadRequest($"El plato '{plato.Nombre}' está agotado.");
+                var plato = await _context.Platos.FindAsync(item.PlatoId);
+                if (plato == null || !plato.Disponible)
+                    return BadRequest($"El plato con ID {item.PlatoId} no existe o está agotado.");
 
-                if (plato.TiempoPreparacionMin > maxTiempoMin)
-                    maxTiempoMin = plato.TiempoPreparacionMin;
+                var subtotal = plato.Valor * item.Cantidad;
+                totalAdicional += subtotal;
 
-                totalPedido += plato.Valor * item.Cantidad;
+                if (plato.TiempoPreparacionMin > tiempoMaxPreparacion)
+                    tiempoMaxPreparacion = plato.TiempoPreparacionMin;
 
-                detalles.Add(new PedidoDetalle
+                nuevosDetalles.Add(new PedidoDetalle
                 {
                     PlatoId = plato.Id,
                     Cantidad = item.Cantidad,
@@ -98,8 +95,55 @@ namespace RestauranteApi.Controllers
                 });
             }
 
-            var ahora = DateTime.UtcNow;
-            var pedido = new Pedido
+            // 2. Si es en mesa, buscar si ya existe una factura activa (la más antigua sin pagar ni cancelar)
+            if (!dto.EsParaLlevar && dto.MesaId.HasValue)
+            {
+                var pedidoExistente = await _context.Pedidos
+                    .Include(p => p.Detalles)
+                    .Where(p => p.MesaId == dto.MesaId.Value
+                                && p.Estado != EstadoPedido.Pagado
+                                && p.Estado != EstadoPedido.Cancelado)
+                    .OrderBy(p => p.HoraCreacion)
+                    .FirstOrDefaultAsync();
+
+                if (pedidoExistente != null)
+                {
+                    foreach (var detalle in nuevosDetalles)
+                    {
+                        detalle.PedidoId = pedidoExistente.Id;
+                        pedidoExistente.Detalles.Add(detalle);
+                    }
+
+                    pedidoExistente.Total += totalAdicional;
+                    // Vuelve a EnPreparacion para que Cocina vea los nuevos platos
+                    pedidoExistente.Estado = EstadoPedido.EnPreparacion;
+                    pedidoExistente.HoraEstimadaEntrega = DateTime.UtcNow.AddMinutes(tiempoMaxPreparacion);
+
+                    await _context.SaveChangesAsync();
+
+                    // Avisa a Cocina (con sonido) y a Meseros en tiempo real
+                    await _hub.Clients.All.SendAsync("NuevoPedido", pedidoExistente.Id);
+
+                    return Ok(new
+                    {
+                        id = pedidoExistente.Id,
+                        estado = pedidoExistente.Estado.ToString(),
+                        horaEstimadaEntrega = pedidoExistente.HoraEstimadaEntrega,
+                        total = pedidoExistente.Total,
+                        agregadoACuentaExistente = true
+                    });
+                }
+            }
+
+            // 3. Si no había cuenta activa (o es Para llevar), crear un pedido nuevo
+            if (!dto.EsParaLlevar && dto.MesaId.HasValue)
+            {
+                var mesa = await _context.Mesas.FindAsync(dto.MesaId.Value);
+                if (mesa == null) return NotFound("La mesa no existe.");
+                mesa.Estado = EstadoMesa.Ocupada;
+            }
+
+            var nuevoPedido = new Pedido
             {
                 MesaId = dto.EsParaLlevar ? null : dto.MesaId,
                 EsParaLlevar = dto.EsParaLlevar,
@@ -108,31 +152,24 @@ namespace RestauranteApi.Controllers
                 MeseroCreadorId = dto.MeseroId,
                 MeseroResponsableId = dto.MeseroId,
                 Estado = EstadoPedido.EnPreparacion,
-                HoraCreacion = ahora,
-                HoraEstimadaEntrega = ahora.AddMinutes(maxTiempoMin),
-                Total = totalPedido,
-                Detalles = detalles
+                HoraCreacion = DateTime.UtcNow,
+                HoraEstimadaEntrega = DateTime.UtcNow.AddMinutes(tiempoMaxPreparacion),
+                Total = totalAdicional,
+                Detalles = nuevosDetalles
             };
 
-            if (!dto.EsParaLlevar && dto.MesaId.HasValue)
-            {
-                var mesa = await _context.Mesas.FindAsync(dto.MesaId.Value);
-                if (mesa == null) return BadRequest("Mesa no encontrada.");
-                mesa.Estado = EstadoMesa.Ocupada;
-            }
-
-            _context.Pedidos.Add(pedido);
+            _context.Pedidos.Add(nuevoPedido);
             await _context.SaveChangesAsync();
 
-            // Avisar en tiempo real a cocina y caja
-            await _hub.Clients.All.SendAsync("NuevoPedido", new { pedido.Id, pedido.MesaId, pedido.Total, pedido.HoraEstimadaEntrega });
+            await _hub.Clients.All.SendAsync("NuevoPedido", nuevoPedido.Id);
 
-            return CreatedAtAction(nameof(GetPedidosActivos), new { id = pedido.Id }, new
+            return CreatedAtAction(nameof(GetPedidosActivos), new { id = nuevoPedido.Id }, new
             {
-                pedido.Id,
-                pedido.Estado,
-                pedido.HoraEstimadaEntrega,
-                pedido.Total
+                id = nuevoPedido.Id,
+                estado = nuevoPedido.Estado.ToString(),
+                horaEstimadaEntrega = nuevoPedido.HoraEstimadaEntrega,
+                total = nuevoPedido.Total,
+                agregadoACuentaExistente = false
             });
         }
 
@@ -176,6 +213,44 @@ namespace RestauranteApi.Controllers
             await _hub.Clients.All.SendAsync("EstadoActualizado", new { pedido.Id, pedido.Estado });
 
             return Ok(new { pedido.Id, pedido.Estado, pedido.Total, pedido.MetodoPago });
+        }
+        public record CambiarEstadoDetalleDto(string NuevoEstado);
+
+        [HttpPatch("detalles/{detalleId}/estado")]
+        public async Task<IActionResult> CambiarEstadoDetalle(int detalleId, [FromBody] CambiarEstadoDetalleDto dto)
+        {
+            var estadosValidos = new[] { "EnPreparacion", "Listo", "Entregado" };
+            if (!estadosValidos.Contains(dto.NuevoEstado))
+                return BadRequest("Estado inválido. Usa: EnPreparacion, Listo o Entregado.");
+
+            var detalle = await _context.Set<PedidoDetalle>()
+                .Include(d => d.Pedido)
+                    .ThenInclude(p => p.Detalles)
+                .FirstOrDefaultAsync(d => d.Id == detalleId);
+
+            if (detalle == null)
+                return NotFound("Plato del pedido no encontrado.");
+
+            detalle.Estado = dto.NuevoEstado;
+
+            // Recalcular el estado general de la cuenta automáticamente
+            var pedido = detalle.Pedido;
+            if (pedido.Detalles.All(d => d.Estado == "Entregado"))
+                pedido.Estado = EstadoPedido.Entregado;
+            else if (pedido.Detalles.All(d => d.Estado == "Listo" || d.Estado == "Entregado"))
+                pedido.Estado = EstadoPedido.Listo;
+            else
+                pedido.Estado = EstadoPedido.EnPreparacion;
+
+            await _context.SaveChangesAsync();
+            await _hub.Clients.All.SendAsync("EstadoActualizado", pedido.Id);
+
+            return Ok(new
+            {
+                detalleId = detalle.Id,
+                estadoDetalle = detalle.Estado,
+                estadoPedido = pedido.Estado.ToString()
+            });
         }
     }
 }

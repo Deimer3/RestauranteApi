@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
+import CocinaKds from "./components/CocinaKds";
 import "./App.css";
 
 const API_URL = "http://localhost:5041";
@@ -25,6 +26,31 @@ export default function App() {
   // Estado para el modal de Factura / Pago
   const [pedidoFacturando, setPedidoFacturando] = useState(null);
   const [metodoPago, setMetodoPago] = useState("Efectivo");
+
+  const [sonidoCocina, setSonidoCocina] = useState(true);
+const sonidoRef = useRef(sonidoCocina);
+
+useEffect(() => {
+  sonidoRef.current = sonidoCocina;
+}, [sonidoCocina]);
+
+const reproducirAlertaCocina = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+  } catch {
+    // El navegador puede bloquear audio si no hubo interacción previa
+  }
+};
 
   const [pinSaliente, setPinSaliente] = useState("");
   const [pinEntrante, setPinEntrante] = useState("");
@@ -54,7 +80,12 @@ export default function App() {
       .withAutomaticReconnect()
       .build();
 
-    connection.on("NuevoPedido", () => cargarDatos());
+    connection.on("NuevoPedido", () => {
+      cargarDatos();
+      if (sonidoRef.current) {
+        reproducirAlertaCocina();
+      }
+    });
     connection.on("EstadoActualizado", () => cargarDatos());
 
     connection.start().catch((err) => console.error("Error SignalR:", err));
@@ -202,6 +233,19 @@ export default function App() {
     }
   };
 
+  const cambiarEstadoDetalle = async (detalleId, nuevoEstado) => {
+  const res = await fetch(`${API_URL}/api/Pedidos/detalles/${detalleId}/estado`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nuevoEstado }),
+    });
+    if (res.ok) {
+      cargarDatos();
+    } else {
+      mostrarAviso(await res.text());
+    }
+  };
+
   const abrirFactura = (pedido) => {
     setMetodoPago("Efectivo");
     setPedidoFacturando(pedido);
@@ -313,6 +357,14 @@ export default function App() {
             aria-current={vista === "relevo" ? "page" : undefined}
             onClick={() => setVista("relevo")}
           >
+          <button
+            type="button"
+            className={vista === "cocina" ? "active" : ""}
+            aria-current={vista === "cocina" ? "page" : undefined}
+            onClick={() => setVista("cocina")}
+          >
+            Cocina ({pedidosActivos.filter((p) => p.estado === "EnPreparacion").length})
+          </button>
             Relevo de Turno
           </button>
           <button type="button" className="btn-outline" onClick={() => setSesion(null)}>
@@ -528,42 +580,52 @@ export default function App() {
                       </strong>
                       <span className={`badge ${p.estado.toLowerCase()}`}>{p.estado}</span>
                     </div>
+
                     <small className="muted">
                       Mesero: {p.meseroActual} | Total: ${p.total.toLocaleString()}
                     </small>
+
                     <ul className="pedido-detalles">
                       {p.detalles.map((d) => (
-                        <li key={d.id}>
-                          {d.cantidad}x {d.plato}
-                          {d.componentesExcluidos.length > 0 && (
-                            <span className="sin-tag">
-                              {" "}
-                              (Sin: {d.componentesExcluidos.join(", ")})
+                        <li key={d.id} className="detalle-item-row">
+                          <div>
+                            <strong>
+                              {d.cantidad}x {d.plato}
+                            </strong>{" "}
+                            <span className={`badge ${(d.estado || "EnPreparacion").toLowerCase()}`}>
+                              {d.estado || "EnPreparacion"}
                             </span>
-                          )}
-                          {d.observaciones && <div className="muted">Nota: {d.observaciones}</div>}
+                            {d.componentesExcluidos.length > 0 && (
+                              <div className="sin-tag">Sin: {d.componentesExcluidos.join(", ")}</div>
+                            )}
+                            {d.observaciones && <div className="muted">Nota: {d.observaciones}</div>}
+                          </div>
+
+                          <div className="detalle-acciones">
+                            {d.estado === "EnPreparacion" && (
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                onClick={() => cambiarEstadoDetalle(d.id, "Listo")}
+                              >
+                                Listo
+                              </button>
+                            )}
+                            {d.estado === "Listo" && (
+                              <button
+                                type="button"
+                                className="btn-success"
+                                onClick={() => cambiarEstadoDetalle(d.id, "Entregado")}
+                              >
+                                Entregado
+                              </button>
+                            )}
+                          </div>
                         </li>
                       ))}
                     </ul>
+
                     <div className="pedido-acciones">
-                      {p.estado === "EnPreparacion" && (
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          onClick={() => cambiarEstado(p.id, "Listo")}
-                        >
-                          Marcar Listo
-                        </button>
-                      )}
-                      {p.estado === "Listo" && (
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          onClick={() => cambiarEstado(p.id, "Entregado")}
-                        >
-                          Marcar Entregado
-                        </button>
-                      )}
                       {p.estado === "Entregado" && (
                         <button
                           type="button"
@@ -580,7 +642,14 @@ export default function App() {
             </div>
           </section>
         )}
-
+        {vista === "cocina" && (
+          <CocinaKds
+            pedidosActivos={pedidosActivos}
+            onMarcarPlatoListo={cambiarEstadoDetalle}
+            sonidoActivo={sonidoCocina}
+            onToggleSonido={() => setSonidoCocina((prev) => !prev)}
+          />
+        )}
         {/* MODAL: FACTURA / COMPROBANTE DE PAGO */}
         {pedidoFacturando && (
           <div
@@ -603,7 +672,7 @@ export default function App() {
                 <small className="muted">
                   Fecha: {new Date(pedidoFacturando.horaCreacion).toLocaleString()}
                 </small>
-              </div>
+              </div> 
 
               <div className="factura-datos">
                 <div>
