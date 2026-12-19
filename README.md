@@ -1,10 +1,10 @@
-# 🍽️ Sistema POS y KDS para Restaurantes
+# Sistema POS y KDS para Restaurantes
 
 Sistema web full-stack de **Punto de Venta (POS)** y **Pantalla de Cocina (KDS - Kitchen Display System)** diseñado para gestionar la operación diaria de un restaurante en tiempo real: desde la toma de pedidos en mesa o para llevar, hasta la preparación por plato en cocina, el control de disponibilidad del menú y la facturación.
 
 ---
 
-## 🚀 Funcionalidades principales y propósito
+## Funcionalidades principales y propósito
 
 | Módulo | ¿Qué hace? | ¿Para qué sirve en la operación? |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@ Sistema web full-stack de **Punto de Venta (POS)** y **Pantalla de Cocina (KDS -
 
 ---
 
-## 🏗️ Arquitectura del sistema
+## Arquitectura del sistema
 
 El proyecto utiliza una **arquitectura Cliente-Servidor desacoplada orientada a eventos en tiempo real**:
 
