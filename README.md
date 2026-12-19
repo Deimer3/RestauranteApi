@@ -39,3 +39,90 @@ El proyecto utiliza una **arquitectura Cliente-Servidor desacoplada orientada a 
 │           Base de Datos (PostgreSQL)        │
 │   Tablas relacionales + JSONB + Computed    │
 └─────────────────────────────────────────────┘
+```
+
+### Stack tecnológico
+* **Backend (`RestauranteApi/`):** ASP.NET Core (.NET), C#, Entity Framework Core, SignalR (`PedidosHub`) para sincronización bidireccional en tiempo real.
+* **Base de Datos (`restaurante_db`):** PostgreSQL con modelado relacional normalizado, soporte híbrido con columnas `jsonb` (para listas dinámicas de ingredientes excluidos) y columnas calculadas en base de datos (`subtotal`). Las credenciales locales se protegen mediante `dotnet user-secrets`.
+* **Frontend (`restaurante-web/`):** React.js con Vite, cliente oficial de SignalR (`@microsoft/signalr`) y CSS modular con variables para temas claro/oscuro.
+
+### Estructura del repositorio
+```text
+ProyectosRestaurante/
+├── RestauranteApi/          # API REST, modelos EF Core y Hub de SignalR
+│   ├── Controllers/         # MesaController, PedidosController, PlatosController, TurnosController
+│   ├── Data/                # RestauranteDbContext
+│   ├── DTOs/                # Objetos de transferencia de datos
+│   ├── Hubs/                # PedidosHub (eventos en tiempo real)
+│   └── Models/              # Entidades de dominio (Pedido, PedidoDetalle, Plato, Mesa, Turno)
+└── restaurante-web/         # Aplicación cliente en React
+    └── src/
+        ├── App.jsx          # Vistas POS, Activos, Menú, Relevo y modales
+        ├── CocinaKds.jsx    # Vista dedicada de cocina (KDS)
+        └── App.css          # Estilos y temas claro/oscuro
+```
+
+---
+
+## Estrategia de versionamiento y flujo de trabajo (Git)
+
+El proyecto sigue **Versionado Semántico (`vMAJOR.MINOR.PATCH`)** combinado con un flujo de **ramas por funcionalidad (*Feature Branch Workflow*)**:
+
+1. **Rama `main` estable:** Solo contiene versiones probadas y compilando sin errores.
+2. **Desarrollo aislado:** Cada módulo nuevo se construye en una rama temporal (`feat/<nombre-funcionalidad>`), por ejemplo `feat/pantalla-cocina` o `feat/cancelaciones-y-menu`.
+3. **Integración y limpieza:** Una vez verificadas las pruebas funcionales (backend + frontend), la rama se fusiona en `main` mediante `git merge` y se elimina la rama temporal.
+4. **Hitos etiquetados (*Tags*):** Cada entregable relevante se marca con una etiqueta anotada (`git tag -a vX.Y.Z -m "..."`) que preserva el historial exacto de cada versión en GitHub sin sobrescribir las anteriores.
+
+---
+
+## Historial de versiones (Changelog)
+
+### `v0.4.0` — Cancelaciones operativas y gestión de menú en tiempo real
+* **Cancelación por plato y por cuenta:** Nuevos endpoints en `PedidosController` (`PATCH /api/Pedidos/detalles/{detalleId}/estado` con estado `Cancelado` y `PATCH /api/Pedidos/{id}/cancelar`) con recálculo automático del total y liberación de mesa cuando no quedan platos activos.
+* **Regla de negocio para platos entregados:** Bloqueo en backend y frontend para impedir cancelar una cuenta completa si ya tiene al menos un plato en estado `Entregado`.
+* **Modales propios de confirmación:** Reemplazo de alertas nativas del navegador por modales integrados al tema de la app, con advertencia especial al cancelar el último plato activo de una mesa.
+* **Factura limpia:** Filtrado automático de ítems cancelados en la vista previa y recibo de facturación.
+* **Control de disponibilidad del menú:** Endpoint `PATCH /api/Platos/{id}/disponibilidad`, vista **Menú** y evento SignalR `MenuActualizado` para bloquear platos agotados al instante en la toma de pedidos.
+
+### `v0.3.0` — Pantalla de Cocina (KDS) y seguimiento individual por plato
+* **Vista de Cocina (`CocinaKds.jsx`):** Tablero en tiempo real para visualizar comandas activas con alerta sonora al recibir nuevos pedidos vía SignalR (`PedidosHub`).
+* **Estado individual por plato:** Incorporación del campo `Estado` en `PedidoDetalle` (`EnPreparacion`, `Listo`, `Entregado`) para despachar platos de forma independiente y actualizar automáticamente el estado global del pedido.
+* **Cuenta unificada por mesa:** Consolidación de múltiples rondas de pedidos en la misma cuenta activa de la mesa.
+
+### `v0.2.0` — Facturación, pedidos para llevar, relevos y accesibilidad
+* **Facturación y pagos:** Modal de factura con cálculo de totales, soporte para impresión y selección de método de pago (`Efectivo`, `Transferencia`, `Tarjeta`).
+* **Pedidos para llevar:** Flujo diferenciado sin asignación de mesa con registro de nombre de cliente.
+* **Gestión y relevo de turnos:** Control de mesero activo y transferencia de turno sin interrumpir el servicio.
+* **Mejoras de interfaz:** Implementación de modo claro y oscuro con contraste W3C y flujo optimizado con teclado.
+
+### `v0.1.0` — Arquitectura base y núcleo del POS
+* **Modelado de base de datos:** Esquema inicial en PostgreSQL (`mesas`, `platos`, `pedidos`, `pedido_detalles`, `turnos`) conectado con Entity Framework Core.
+* **API y cliente inicial:** Endpoints base de consulta de mesas, platos y creación de pedidos con personalización de ingredientes excluidos (`jsonb`) y observaciones.
+
+---
+
+## ⚙️ Ejecución en entorno local
+
+### Requisitos previos
+* [.NET SDK](https://dotnet.microsoft.com/) (8.0 o superior)
+* [Node.js](https://nodejs.org/) (18 o superior)
+* [PostgreSQL](https://www.postgresql.org/)
+
+### 1. Configurar y levantar el Backend
+```powershell
+cd RestauranteApi
+
+# Configurar la cadena de conexión de forma segura (sin exponer credenciales en appsettings.json)
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=restaurante_db;Username=TU_USUARIO;Password=TU_PASSWORD"
+
+# Ejecutar la API
+dotnet run
+```
+
+### 2. Levantar el Frontend
+```powershell
+cd restaurante-web
+npm install
+npm run dev
+```
+La aplicación estará disponible por defecto en `http://localhost:5173`.
