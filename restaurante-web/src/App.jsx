@@ -26,6 +26,7 @@ export default function App() {
   // Estado para el modal de Factura / Pago
   const [pedidoFacturando, setPedidoFacturando] = useState(null);
   const [metodoPago, setMetodoPago] = useState("Efectivo");
+  const [confirmacion, setConfirmacion] = useState(null);
 
   const [sonidoCocina, setSonidoCocina] = useState(true);
 const sonidoRef = useRef(sonidoCocina);
@@ -87,6 +88,10 @@ const reproducirAlertaCocina = () => {
       }
     });
     connection.on("EstadoActualizado", () => cargarDatos());
+    
+    connection.on("MenuActualizado", () => {
+      cargarDatos();
+    });
 
     connection.start().catch((err) => console.error("Error SignalR:", err));
 
@@ -245,6 +250,64 @@ const reproducirAlertaCocina = () => {
       mostrarAviso(await res.text());
     }
   };
+  const cancelarPedido = async (pedidoId) => {
+    const res = await fetch(`${API_URL}/api/Pedidos/${pedidoId}/cancelar`, {
+      method: "PATCH",
+    });
+    if (res.ok) {
+      mostrarAviso(`Pedido #${pedidoId} cancelado.`);
+      cargarDatos();
+    } else {
+      mostrarAviso(await res.text());
+    }
+  };
+
+  const solicitarCancelarPedido = (pedido) => {
+    setConfirmacion({
+      titulo: `Cancelar pedido #${pedido.id}`,
+      mensaje: `¿Seguro que deseas cancelar toda la cuenta de ${
+        pedido.esParaLlevar ? "Para llevar" : pedido.mesa
+      }? La mesa quedará disponible.`,
+      onConfirmar: async () => {
+        setConfirmacion(null);
+        await cancelarPedido(pedido.id);
+      },
+    });
+  };
+
+  const solicitarCancelarPlato = (pedido, detalle) => {
+    const activosRestantes = pedido.detalles.filter(
+      (item) => (item.estado || "EnPreparacion") !== "Cancelado"
+    ).length;
+
+    const esUltimoPlato = activosRestantes === 1;
+
+    setConfirmacion({
+      titulo: esUltimoPlato
+        ? `Cancelar último plato (#${pedido.id})`
+        : "Cancelar plato",
+      mensaje: esUltimoPlato
+        ? `"${detalle.cantidad}x ${detalle.plato}" es el último plato activo. Si lo cancelas, se cancelará toda la cuenta y se liberará la mesa.`
+        : `¿Seguro que deseas cancelar "${detalle.cantidad}x ${detalle.plato}" del pedido #${pedido.id}?`,
+      onConfirmar: async () => {
+        setConfirmacion(null);
+        await cambiarEstadoDetalle(detalle.id, "Cancelado");
+      },
+    });
+  };
+  
+  const cambiarDisponibilidadPlato = async (platoId, disponible) => {
+    const res = await fetch(`${API_URL}/api/Platos/${platoId}/disponibilidad`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ disponible }),
+    });
+    if (res.ok) {
+      cargarDatos();
+    } else {
+      mostrarAviso(await res.text());
+    }
+  };
 
   const abrirFactura = (pedido) => {
     setMetodoPago("Efectivo");
@@ -353,6 +416,14 @@ const reproducirAlertaCocina = () => {
           </button>
           <button
             type="button"
+            className={vista === "menu" ? "btn-primary" : "btn-outline"}
+            onClick={() => setVista("menu")}
+          >
+          Menú
+          </button>
+
+          <button
+            type="button"
             className={vista === "relevo" ? "active" : ""}
             aria-current={vista === "relevo" ? "page" : undefined}
             onClick={() => setVista("relevo")}
@@ -449,11 +520,12 @@ const reproducirAlertaCocina = () => {
                     <button
                       type="button"
                       className="btn-primary"
-                      disabled={!plato.disponible}
+                      disabled={plato.disponible === false}
                       onClick={() => abrirPersonalizacion(plato)}
                     >
-                      {plato.disponible ? "Agregar / Editar" : "Agotado"}
+                      {plato.disponible === false ? "Agotado" : "Agregar / Editar"}
                     </button>
+
                   </article>
                 ))}
               </div>
@@ -586,43 +658,61 @@ const reproducirAlertaCocina = () => {
                     </small>
 
                     <ul className="pedido-detalles">
-                      {p.detalles.map((d) => (
-                        <li key={d.id} className="detalle-item-row">
-                          <div>
-                            <strong>
-                              {d.cantidad}x {d.plato}
-                            </strong>{" "}
-                            <span className={`badge ${(d.estado || "EnPreparacion").toLowerCase()}`}>
-                              {d.estado || "EnPreparacion"}
-                            </span>
-                            {d.componentesExcluidos.length > 0 && (
-                              <div className="sin-tag">Sin: {d.componentesExcluidos.join(", ")}</div>
-                            )}
-                            {d.observaciones && <div className="muted">Nota: {d.observaciones}</div>}
-                          </div>
+                      {p.detalles.map((d) => {
+                        const estadoDetalle = d.estado || "EnPreparacion";
+                        const esCancelado = estadoDetalle === "Cancelado";
 
-                          <div className="detalle-acciones">
-                            {d.estado === "EnPreparacion" && (
-                              <button
-                                type="button"
-                                className="btn-primary"
-                                onClick={() => cambiarEstadoDetalle(d.id, "Listo")}
-                              >
-                                Listo
-                              </button>
-                            )}
-                            {d.estado === "Listo" && (
-                              <button
-                                type="button"
-                                className="btn-success"
-                                onClick={() => cambiarEstadoDetalle(d.id, "Entregado")}
-                              >
-                                Entregado
-                              </button>
-                            )}
-                          </div>
-                        </li>
-                      ))}
+                        return (
+                          <li
+                            key={d.id}
+                            className={`detalle-item-row ${esCancelado ? "plato-cancelado" : ""}`}
+                          >
+                            <div>
+                              <strong>
+                                {d.cantidad}x {d.plato}
+                              </strong>{" "}
+                              <span className={`badge ${estadoDetalle.toLowerCase()}`}>
+                                {estadoDetalle}
+                              </span>
+                              {d.componentesExcluidos.length > 0 && (
+                                <div className="sin-tag">Sin: {d.componentesExcluidos.join(", ")}</div>
+                              )}
+                              {d.observaciones && <div className="muted">Nota: {d.observaciones}</div>}
+                            </div>
+
+                            <div className="detalle-acciones">
+                              {estadoDetalle === "EnPreparacion" && (
+                                <button
+                                  type="button"
+                                  className="btn-primary"
+                                  onClick={() => cambiarEstadoDetalle(d.id, "Listo")}
+                                >
+                                  Listo
+                                </button>
+                              )}
+                              {estadoDetalle === "Listo" && (
+                                <button
+                                  type="button"
+                                  className="btn-success"
+                                  onClick={() => cambiarEstadoDetalle(d.id, "Entregado")}
+                                >
+                                  Entregado
+                                </button>
+                              )}
+                              {estadoDetalle !== "Entregado" && !esCancelado && (
+                                <button
+                                  type="button"
+                                  className="btn-danger"
+                                  title="Cancelar plato"
+                                  onClick={() => solicitarCancelarPlato(p, d)}
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
 
                     <div className="pedido-acciones">
@@ -635,7 +725,17 @@ const reproducirAlertaCocina = () => {
                           Cobrar / Ver Factura
                         </button>
                       )}
+                      {!p.detalles.some((d) => d.estado === "Entregado") && (
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          onClick={() => solicitarCancelarPedido(p)}
+                        >
+                          Cancelar Pedido
+                        </button>
+                      )}
                     </div>
+
                   </article>
                 ))
               )}
@@ -650,6 +750,34 @@ const reproducirAlertaCocina = () => {
             onToggleSonido={() => setSonidoCocina((prev) => !prev)}
           />
         )}
+        {vista === "menu" && (
+          <section aria-labelledby="titulo-menu">
+            <h1 id="titulo-menu">Disponibilidad del Menú</h1>
+            <p className="muted">
+              Desactiva los platos agotados para bloquearlos en tiempo real a los meseros.
+            </p>
+            <div className="grid">
+              {platos.map((plato) => (
+                <article key={plato.id} className="card detalle-item-row">
+                  <div>
+                    <strong>{plato.nombre}</strong>
+                    <div className="muted">
+                      ${(plato.precio ?? plato.precioBase ?? plato.precioVenta ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={plato.disponible ? "btn-success" : "btn-danger"}
+                    onClick={() => cambiarDisponibilidadPlato(plato.id, !plato.disponible)}
+                  >
+                    {plato.disponible ? "Disponible" : "Agotado"}
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* MODAL: FACTURA / COMPROBANTE DE PAGO */}
         {pedidoFacturando && (
           <div
@@ -698,7 +826,9 @@ const reproducirAlertaCocina = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {pedidoFacturando.detalles.map((d) => (
+
+                  {pedidoFacturando.detalles.filter((d) => d.estado !== "Cancelado")
+                  .map((d) => (
                     <tr key={d.id}>
                       <td>{d.cantidad}</td>
                       <td>
@@ -806,6 +936,30 @@ const reproducirAlertaCocina = () => {
           </form>
         )}
       </main>
-    </div>
+      {confirmacion && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <h2 style={{ marginTop: 0 }}>{confirmacion.titulo}</h2>
+            <p className="muted">{confirmacion.mensaje}</p>
+            <div className="modal-acciones">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => setConfirmacion(null)}
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={confirmacion.onConfirmar}
+              >
+                Sí, cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>    
   );
 }

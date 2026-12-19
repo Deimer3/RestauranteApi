@@ -214,18 +214,18 @@ namespace RestauranteApi.Controllers
 
             return Ok(new { pedido.Id, pedido.Estado, pedido.Total, pedido.MetodoPago });
         }
-        public record CambiarEstadoDetalleDto(string NuevoEstado);
-
         [HttpPatch("detalles/{detalleId}/estado")]
         public async Task<IActionResult> CambiarEstadoDetalle(int detalleId, [FromBody] CambiarEstadoDetalleDto dto)
         {
-            var estadosValidos = new[] { "EnPreparacion", "Listo", "Entregado" };
+            var estadosValidos = new[] { "EnPreparacion", "Listo", "Entregado", "Cancelado" };
             if (!estadosValidos.Contains(dto.NuevoEstado))
-                return BadRequest("Estado inválido. Usa: EnPreparacion, Listo o Entregado.");
+                return BadRequest("Estado inválido. Usa: EnPreparacion, Listo, Entregado o Cancelado.");
 
             var detalle = await _context.Set<PedidoDetalle>()
                 .Include(d => d.Pedido)
                     .ThenInclude(p => p.Detalles)
+                .Include(d => d.Pedido)
+                    .ThenInclude(p => p.Mesa)
                 .FirstOrDefaultAsync(d => d.Id == detalleId);
 
             if (detalle == null)
@@ -233,14 +233,31 @@ namespace RestauranteApi.Controllers
 
             detalle.Estado = dto.NuevoEstado;
 
-            // Recalcular el estado general de la cuenta automáticamente
             var pedido = detalle.Pedido;
-            if (pedido.Detalles.All(d => d.Estado == "Entregado"))
+            var activos = pedido.Detalles.Where(d => d.Estado != "Cancelado").ToList();
+
+            // Recalcular total solo con platos no cancelados
+            pedido.Total = activos.Sum(d => d.PrecioUnitario * d.Cantidad);
+
+            // Recalcular estado general de la cuenta
+            if (!activos.Any())
+            {
+                pedido.Estado = EstadoPedido.Cancelado;
+                if (pedido.Mesa != null)
+                    pedido.Mesa.Estado = EstadoMesa.Disponible;
+            }
+            else if (activos.All(d => d.Estado == "Entregado"))
+            {
                 pedido.Estado = EstadoPedido.Entregado;
-            else if (pedido.Detalles.All(d => d.Estado == "Listo" || d.Estado == "Entregado"))
+            }
+            else if (activos.All(d => d.Estado == "Listo" || d.Estado == "Entregado"))
+            {
                 pedido.Estado = EstadoPedido.Listo;
+            }
             else
+            {
                 pedido.Estado = EstadoPedido.EnPreparacion;
+            }
 
             await _context.SaveChangesAsync();
             await _hub.Clients.All.SendAsync("EstadoActualizado", pedido.Id);
@@ -249,8 +266,41 @@ namespace RestauranteApi.Controllers
             {
                 detalleId = detalle.Id,
                 estadoDetalle = detalle.Estado,
-                estadoPedido = pedido.Estado.ToString()
+                estadoPedido = pedido.Estado.ToString(),
+                total = pedido.Total
             });
+        }
+        [HttpPatch("{id}/cancelar")]
+        public async Task<IActionResult> CancelarPedido(int id)
+        {
+            var pedido = await _context.Pedidos
+                .Include(p => p.Detalles)
+                .Include(p => p.Mesa)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            if (pedido == null)
+                return NotFound("Pedido no encontrado.");
+
+            if (pedido.Estado == EstadoPedido.Pagado)
+                return BadRequest("No se puede cancelar un pedido que ya fue pagado.");
+
+            // Nueva regla: si ya se entregó al menos un plato, no se puede cancelar la cuenta
+            if (pedido.Detalles.Any(d => d.Estado == "Entregado"))
+                return BadRequest("No se puede cancelar el pedido porque ya tiene platos entregados. Cancela solo los platos pendientes y cobra los entregados.");
+
+            foreach (var d in pedido.Detalles)
+                d.Estado = "Cancelado";
+
+            pedido.Estado = EstadoPedido.Cancelado;
+            pedido.Total = 0;
+
+            if (pedido.Mesa != null)
+                pedido.Mesa.Estado = EstadoMesa.Disponible;
+
+            await _context.SaveChangesAsync();
+            await _hub.Clients.All.SendAsync("EstadoActualizado", pedido.Id);
+
+            return Ok(new { id = pedido.Id, estado = pedido.Estado.ToString() });
         }
     }
 }
