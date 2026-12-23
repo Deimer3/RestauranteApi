@@ -747,3 +747,92 @@ legend {
   gap: 0.75rem;
   margin-top: 1.25rem;
 }
+.cierre-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.cierre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.9rem;
+}
+
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.kpi-valor {
+  font-size: 1.45rem;
+  line-height: 1.2;
+}
+
+.alerta-bloqueo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  background-color: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+@media (prefers-color-scheme: dark) {
+  .alerta-bloqueo {
+    background-color: #450a0a;
+    color: #fecaca;
+    border-color: #991b1b;
+  }
+}
+
+@media print {
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  /* Sobrescribe cualquier visibility: hidden previo de la factura y fuerza tinta negra */
+  .cierre-section,
+  .cierre-section * {
+    visibility: visible !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  .cierre-section {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+  }
+
+  .cierre-section .cierre-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
+  .cierre-section .card {
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
+  }
+
+  .cierre-section .no-print,
+  .cierre-section .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}
+

@@ -56,6 +56,10 @@ const reproducirAlertaCocina = () => {
   const [pinSaliente, setPinSaliente] = useState("");
   const [pinEntrante, setPinEntrante] = useState("");
   const [obsCierre, setObsCierre] = useState("");
+  const [resumenTurno, setResumenTurno] = useState(null);
+  const [cargandoResumen, setCargandoResumen] = useState(false);
+  const [obsCierreTurno, setObsCierreTurno] = useState("");
+  const [turnoCerradoResumen, setTurnoCerradoResumen] = useState(null);
 
   const cargarDatos = useCallback(async () => {
     try {
@@ -295,7 +299,71 @@ const reproducirAlertaCocina = () => {
       },
     });
   };
-  
+  const cargarResumenTurno = async () => {
+    if (!sesion?.turnoId) return;
+    setCargandoResumen(true);
+    try {
+      const res = await fetch(`${API_URL}/api/Turnos/${sesion.turnoId}/resumen`);
+      if (res.ok) {
+        const data = await res.json();
+        setResumenTurno(data);
+      } else {
+        mostrarAviso(await res.text());
+      }
+    } catch {
+      mostrarAviso("No se pudo cargar el resumen del turno.");
+    } finally {
+      setCargandoResumen(false);
+    }
+  };
+
+  const abrirVistaCierre = () => {
+    setVista("cierre");
+    setTurnoCerradoResumen(null);
+    cargarResumenTurno();
+  };
+
+  const cerrarTurnoActual = async () => {
+    if (!sesion?.turnoId) return;
+    const res = await fetch(`${API_URL}/api/Turnos/${sesion.turnoId}/cerrar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ observacionesCierre: obsCierreTurno.trim() || null }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      setTurnoCerradoResumen(data.resumen);
+      setResumenTurno(data.resumen);
+      setObsCierreTurno("");
+      mostrarAviso(data.mensaje);
+    } else {
+      mostrarAviso(await res.text());
+      cargarResumenTurno();
+    }
+  };
+
+  const solicitarCerrarTurno = () => {
+    if (!resumenTurno) return;
+    setConfirmacion({
+      titulo: `Cerrar Turno #${resumenTurno.turnoId}`,
+      mensaje: `Total recaudado: $${resumenTurno.totalRecaudado.toLocaleString()} en ${resumenTurno.cantidadPedidosPagados} pedido(s) pagado(s). Una vez cerrado no podrás volver a abrir este turno.`,
+      onConfirmar: async () => {
+        setConfirmacion(null);
+        await cerrarTurnoActual();
+      },
+    });
+  };
+
+  const finalizarYSalirTrasCierre = () => {
+    setTurnoCerradoResumen(null);
+    setResumenTurno(null);
+    setObsCierreTurno("");
+    setPin("");
+    setVista("nuevo");
+    setSesion(null);
+  };
+
   const cambiarDisponibilidadPlato = async (platoId, disponible) => {
     const res = await fetch(`${API_URL}/api/Platos/${platoId}/disponibilidad`, {
       method: "PATCH",
@@ -437,6 +505,14 @@ const reproducirAlertaCocina = () => {
             Cocina ({pedidosActivos.filter((p) => p.estado === "EnPreparacion").length})
           </button>
             Relevo de Turno
+          </button>
+          <button
+            type="button"
+            className={vista === "cierre" ? "active" : ""}
+            aria-current={vista === "cierre" ? "page" : undefined}
+            onClick={abrirVistaCierre}
+          >
+            Cierre de Turno
           </button>
           <button type="button" className="btn-outline" onClick={() => setSesion(null)}>
             Salir
@@ -775,6 +851,193 @@ const reproducirAlertaCocina = () => {
                 </article>
               ))}
             </div>
+          </section>
+        )}
+        {vista === "cierre" && (
+          <section aria-labelledby="titulo-cierre" className="cierre-section">
+            <div className="cierre-header">
+              <div>
+                <h1 id="titulo-cierre">
+                  {turnoCerradoResumen
+                    ? `Corte Final — Turno #${turnoCerradoResumen.turnoId}`
+                    : `Cierre de Turno #${sesion.turnoId}`}
+                </h1>
+                <p className="muted">
+                  Mesero: <strong>{resumenTurno?.mesero || sesion.nombre}</strong>
+                  {resumenTurno?.fechaInicio && (
+                    <> | Inicio: {new Date(resumenTurno.fechaInicio).toLocaleString()}</>
+                  )}
+                  {resumenTurno?.fechaCierre && (
+                    <> | Cierre: {new Date(resumenTurno.fechaCierre).toLocaleString()}</>
+                  )}
+                </p>
+              </div>
+
+              {!turnoCerradoResumen && (
+                <button
+                  type="button"
+                  className="btn-outline no-print"
+                  onClick={cargarResumenTurno}
+                  disabled={cargandoResumen}
+                >
+                  {cargandoResumen ? "Actualizando..." : "Actualizar"}
+                </button>
+              )}
+            </div>
+
+            {cargandoResumen && !resumenTurno && <p className="muted">Cargando arqueo de caja...</p>}
+
+            {resumenTurno && (
+              <>
+                {resumenTurno.pedidosPendientes > 0 && !turnoCerradoResumen && (
+                  <div className="alerta-bloqueo no-print" role="alert">
+                    <div>
+                      <strong>No puedes cerrar el turno todavía.</strong> Hay{" "}
+                      {resumenTurno.pedidosPendientes} pedido(s) activo(s) sin cobrar o cancelar.
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => setVista("activos")}
+                    >
+                      Ir a Activos
+                    </button>
+                  </div>
+                )}
+
+                <div className="cierre-grid">
+                  <article className="card kpi-card">
+                    <span className="muted">Total Recaudado</span>
+                    <strong className="kpi-valor">
+                      ${resumenTurno.totalRecaudado.toLocaleString()}
+                    </strong>
+                  </article>
+                  <article className="card kpi-card">
+                    <span className="muted">Pedidos Pagados</span>
+                    <strong className="kpi-valor">{resumenTurno.cantidadPedidosPagados}</strong>
+                  </article>
+                  <article className="card kpi-card">
+                    <span className="muted">Almuerzos del Día</span>
+                    <strong className="kpi-valor">{resumenTurno.totalAlmuerzosVendidos}</strong>
+                  </article>
+                  <article className="card kpi-card">
+                    <span className="muted">Cancelaciones</span>
+                    <strong className="kpi-valor">
+                      {resumenTurno.cantidadPedidosCancelados} ped. / {resumenTurno.cantidadPlatosCancelados} pl.
+                    </strong>
+                  </article>
+                </div>
+
+                <article className="card" style={{ marginTop: "1rem" }}>
+                  <h2 style={{ marginTop: 0 }}>Recaudo por Método de Pago</h2>
+                  <div className="cierre-grid">
+                    <div>
+                      <span className="muted">Efectivo</span>
+                      <div><strong>${resumenTurno.porMetodoPago.efectivo.toLocaleString()}</strong></div>
+                    </div>
+                    <div>
+                      <span className="muted">Transferencia</span>
+                      <div><strong>${resumenTurno.porMetodoPago.transferencia.toLocaleString()}</strong></div>
+                    </div>
+                    <div>
+                      <span className="muted">Tarjeta</span>
+                      <div><strong>${resumenTurno.porMetodoPago.tarjeta.toLocaleString()}</strong></div>
+                    </div>
+                    {resumenTurno.porMetodoPago.mixto > 0 && (
+                      <div>
+                        <span className="muted">Mixto</span>
+                        <div><strong>${resumenTurno.porMetodoPago.mixto.toLocaleString()}</strong></div>
+                      </div>
+                    )}
+                  </div>
+                </article>
+
+                <article className="card" style={{ marginTop: "1rem" }}>
+                  <h2 style={{ marginTop: 0 }}>Platos Vendidos en el Turno</h2>
+                  {resumenTurno.platosVendidos.length === 0 ? (
+                    <p className="muted">Aún no hay ventas pagadas en este turno.</p>
+                  ) : (
+                    <table className="factura-tabla">
+                      <thead>
+                        <tr>
+                          <th scope="col">Plato</th>
+                          <th scope="col">Categoría</th>
+                          <th scope="col" className="num">Cant.</th>
+                          <th scope="col" className="num">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {resumenTurno.platosVendidos.map((item) => (
+                          <tr key={item.platoId}>
+                            <td>{item.nombre}</td>
+                            <td>{item.categoria}</td>
+                            <td className="num">{item.cantidad}</td>
+                            <td className="num">${item.subtotal.toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </article>
+
+                {!turnoCerradoResumen ? (
+                  <article className="card no-print" style={{ marginTop: "1rem" }}>
+                    <label htmlFor="obs-cierre-turno">
+                      <strong>Observaciones de cierre (opcional)</strong>
+                    </label>
+                    <textarea
+                      id="obs-cierre-turno"
+                      rows={3}
+                      value={obsCierreTurno}
+                      onChange={(e) => setObsCierreTurno(e.target.value)}
+                      placeholder="Ej: Novedades de caja, base entregada, faltantes de inventario..."
+                      style={{ width: "100%", marginTop: "0.5rem" }}
+                    />
+                    <div className="modal-acciones">
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => window.print()}
+                      >
+                        Imprimir Pre-corte
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={!resumenTurno.puedeCerrar}
+                        onClick={solicitarCerrarTurno}
+                      >
+                        Confirmar Cierre de Turno
+                      </button>
+                    </div>
+                  </article>
+                ) : (
+                  <article className="card" style={{ marginTop: "1rem" }}>
+                    {turnoCerradoResumen.observacionesCierre && (
+                      <p>
+                        <strong>Observaciones:</strong> {turnoCerradoResumen.observacionesCierre}
+                      </p>
+                    )}
+                    <div className="modal-acciones no-print">
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => window.print()}
+                      >
+                        Imprimir Reporte Final
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-success"
+                        onClick={finalizarYSalirTrasCierre}
+                      >
+                        Finalizar y Salir
+                      </button>
+                    </div>
+                  </article>
+                )}
+              </>
+            )}
           </section>
         )}
 
