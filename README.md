@@ -77,6 +77,11 @@ El proyecto sigue **Versionado Semántico (`vMAJOR.MINOR.PATCH`)** combinado con
 
 ## Historial de versiones (Changelog)
 
+### `v0.5.0` — Cierre de turno y arqueo de caja (Corte Z)
+* **Resumen y cierre de turno en backend:** Nuevos endpoints en `TurnosController` (`GET /api/turnos/{id}/resumen` y `POST /api/turnos/{id}/cerrar`) con validación que impide cerrar si existen pedidos activos sin cobrar o cancelar.
+* **Arqueo financiero y de cocina:** Desglose de recaudo por método de pago (`Efectivo`, `Transferencia`, `Tarjeta`, `Mixto`), conteo de pedidos pagados, almuerzos del día, cancelaciones y tabla agrupada de platos vendidos (excluyendo ítems cancelados).
+* **Impresión de corte y cierre de sesión:** Vista dedicada de **Cierre de Turno** con pre-corte y reporte final optimizados para impresión/PDF en tema claro, observaciones de cierre y salida limpia para iniciar el siguiente turno.
+
 ### `v0.4.0` — Cancelaciones operativas y gestión de menú en tiempo real
 * **Cancelación por plato y por cuenta:** Nuevos endpoints en `PedidosController` (`PATCH /api/Pedidos/detalles/{detalleId}/estado` con estado `Cancelado` y `PATCH /api/Pedidos/{id}/cancelar`) con recálculo automático del total y liberación de mesa cuando no quedan platos activos.
 * **Regla de negocio para platos entregados:** Bloqueo en backend y frontend para impedir cancelar una cuenta completa si ya tiene al menos un plato en estado `Entregado`.
