@@ -1,24 +1,32 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RestauranteApi.Data;
 using RestauranteApi.DTOs;
 using RestauranteApi.Models;
+using RestauranteApi.Services;
+using System.Security.Claims;
+
 
 namespace RestauranteApi.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize]
     public class TurnosController : ControllerBase
     {
         private readonly RestauranteDbContext _context;
+        private readonly JwtService _jwtService;
 
-        public TurnosController(RestauranteDbContext context)
+        public TurnosController(RestauranteDbContext context, JwtService jwtService)
         {
             _context = context;
+            _jwtService = jwtService;
         }
 
         // POST: api/turnos/abrir
         [HttpPost("abrir")]
+        [AllowAnonymous]
         public async Task<IActionResult> AbrirTurno([FromBody] AbrirTurnoDto dto)
         {
             var usuario = await _context.Usuarios
@@ -26,31 +34,57 @@ namespace RestauranteApi.Controllers
 
             if (usuario == null) return Unauthorized("PIN inválido o usuario inactivo.");
 
-            var turnoAbierto = await _context.Turnos
+            var turno = await _context.Turnos
                 .FirstOrDefaultAsync(t => t.UsuarioId == usuario.Id && t.Estado == EstadoTurno.Abierto);
 
-            if (turnoAbierto != null)
-                return Ok(new { mensaje = "Ya tienes un turno abierto.", turno = turnoAbierto });
+            var mensaje = "Ya tienes un turno abierto.";
+            if (turno == null)
+            {
+                turno = new Turno { UsuarioId = usuario.Id };
+                _context.Turnos.Add(turno);
+                await _context.SaveChangesAsync();
+                mensaje = $"Turno abierto para {usuario.Nombre}";
+            }
 
-            var nuevoTurno = new Turno { UsuarioId = usuario.Id };
-            _context.Turnos.Add(nuevoTurno);
-            await _context.SaveChangesAsync();
+            var token = _jwtService.GenerarToken(usuario, turno.Id);
 
-            return Ok(new { mensaje = $"Turno abierto para {usuario.Nombre}", turno = nuevoTurno });
+            return Ok(new
+            {
+                mensaje,
+                turno,
+                token,
+                usuario = new
+                {
+                    id = usuario.Id,
+                    nombre = usuario.Nombre,
+                    rol = usuario.Rol.ToString()
+                }
+            });
         }
 
         // POST: api/turnos/relevo
         [HttpPost("relevo")]
+        [Authorize(Roles = "Administrador,Cajero,Mesero")]
         public async Task<IActionResult> RelevoTurno([FromBody] RelevoTurnoDto dto)
         {
+            var usuarioActualIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(usuarioActualIdStr, out var usuarioActualId))
+                return Unauthorized("Sesión inválida.");
+
             var saliente = await _context.Usuarios.FirstOrDefaultAsync(u => u.PinAcceso == dto.PinSaliente && u.Activo);
             var entrante = await _context.Usuarios.FirstOrDefaultAsync(u => u.PinAcceso == dto.PinEntrante && u.Activo);
 
             if (saliente == null || entrante == null)
                 return BadRequest("PIN de mesero saliente o entrante inválido.");
 
+            if (saliente.Id != usuarioActualId)
+                return BadRequest("El PIN saliente debe corresponder al usuario que tiene la sesión activa en este turno.");
+
             if (saliente.Id == entrante.Id)
                 return BadRequest("El mesero entrante debe ser diferente al saliente.");
+
+            if (entrante.Rol == RolUsuario.Cocinero)
+                return BadRequest("No puedes transferir un turno de salón a un usuario con rol Cocinero.");
 
             var turnoSaliente = await _context.Turnos
                 .FirstOrDefaultAsync(t => t.UsuarioId == saliente.Id && t.Estado == EstadoTurno.Abierto);
@@ -113,6 +147,8 @@ namespace RestauranteApi.Controllers
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
 
+                var tokenEntrante = _jwtService.GenerarToken(entrante, turnoEntrante.Id);
+
                 return Ok(new
                 {
                     mensaje = $"Relevo completado de {saliente.Nombre} a {entrante.Nombre}.",
@@ -122,7 +158,14 @@ namespace RestauranteApi.Controllers
                         turnoSaliente.TotalAlmuerzosVendidos,
                         turnoSaliente.TotalRecaudado
                     },
-                    turnoEntranteId = turnoEntrante.Id
+                    turnoEntranteId = turnoEntrante.Id,
+                    tokenEntrante,
+                    usuarioEntrante = new
+                    {
+                        id = entrante.Id,
+                        nombre = entrante.Nombre,
+                        rol = entrante.Rol.ToString()
+                    }
                 });
             }
             catch (Exception ex)
@@ -134,6 +177,7 @@ namespace RestauranteApi.Controllers
 
         // GET: api/turnos/{id}/resumen
         [HttpGet("{id}/resumen")]
+        [Authorize(Roles = "Administrador,Cajero")]
         public async Task<IActionResult> ObtenerResumenTurno(int id)
         {
             var turno = await _context.Turnos
@@ -149,6 +193,7 @@ namespace RestauranteApi.Controllers
 
         // POST: api/turnos/{id}/cerrar
         [HttpPost("{id}/cerrar")]
+        [Authorize(Roles = "Administrador,Cajero")]
         public async Task<IActionResult> CerrarTurno(int id, [FromBody] CerrarTurnoDto? dto)
         {
             var turno = await _context.Turnos
@@ -193,6 +238,146 @@ namespace RestauranteApi.Controllers
                 mensaje = $"Turno #{turno.Id} cerrado correctamente.",
                 resumen = resumenFinal
             });
+        }
+
+        // GET: api/turnos/historial?desde=2026-12-01&hasta=2026-12-31&usuarioId=1
+        [HttpGet("historial")]
+        [Authorize(Roles = "Administrador,Cajero")]
+        public async Task<IActionResult> ObtenerHistorialTurnos(
+            [FromQuery] DateTime? desde,
+            [FromQuery] DateTime? hasta,
+            [FromQuery] int? usuarioId)
+        {
+            var query = _context.Turnos
+                .Include(t => t.Usuario)
+                .Include(t => t.UsuarioRelevo)
+                .Where(t => t.Estado == EstadoTurno.Cerrado && t.FechaCierre != null);
+
+            if (usuarioId.HasValue)
+                query = query.Where(t => t.UsuarioId == usuarioId.Value);
+
+            // Fechas de filtro en hora local Colombia (UTC-5) convertidas a UTC para PostgreSQL
+            if (desde.HasValue)
+            {
+                var desdeUtc = DateTime.SpecifyKind(desde.Value.Date.AddHours(5), DateTimeKind.Utc);
+                query = query.Where(t => t.FechaCierre >= desdeUtc);
+            }
+
+            if (hasta.HasValue)
+            {
+                var hastaUtc = DateTime.SpecifyKind(hasta.Value.Date.AddDays(1).AddHours(5), DateTimeKind.Utc);
+                query = query.Where(t => t.FechaCierre < hastaUtc);
+            }
+
+            var turnos = await query
+                .OrderByDescending(t => t.FechaCierre)
+                .ToListAsync();
+
+            var turnoIds = turnos.Select(t => t.Id).ToList();
+            var pedidos = await _context.Pedidos
+                .Where(p => turnoIds.Contains(p.TurnoId))
+                .ToListAsync();
+
+            var pedidosPorTurno = pedidos
+                .GroupBy(p => p.TurnoId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var turnosDto = turnos.Select(t =>
+            {
+                var lista = pedidosPorTurno.TryGetValue(t.Id, out var peds) ? peds : new List<Pedido>();
+                var pagados = lista.Where(p => p.Estado == EstadoPedido.Pagado).ToList();
+                var cancelados = lista.Count(p => p.Estado == EstadoPedido.Cancelado);
+                var fechaLocal = t.FechaCierre!.Value.AddHours(-5);
+
+                return new
+                {
+                    turnoId = t.Id,
+                    usuarioId = t.UsuarioId,
+                    mesero = t.Usuario?.Nombre ?? "Sin asignar",
+                    relevo = t.UsuarioRelevo?.Nombre,
+                    fechaInicio = t.FechaInicio,
+                    fechaCierre = t.FechaCierre,
+                    fechaLocal,
+                    observacionesCierre = t.ObservacionesCierre,
+                    cantidadPedidosPagados = pagados.Count,
+                    cantidadPedidosCancelados = cancelados,
+                    totalAlmuerzosVendidos = t.TotalAlmuerzosVendidos,
+                    totalRecaudado = t.TotalRecaudado,
+                    porMetodoPago = new
+                    {
+                        efectivo = pagados.Where(p => p.MetodoPago == MetodoPago.Efectivo).Sum(p => p.Total),
+                        transferencia = pagados.Where(p => p.MetodoPago == MetodoPago.Transferencia).Sum(p => p.Total),
+                        tarjeta = pagados.Where(p => p.MetodoPago == MetodoPago.Tarjeta).Sum(p => p.Total),
+                        mixto = pagados.Where(p => p.MetodoPago == MetodoPago.Mixto).Sum(p => p.Total)
+                    }
+                };
+            }).ToList();
+
+            var resumenDiario = turnosDto
+                .GroupBy(t => t.fechaLocal.ToString("yyyy-MM-dd"))
+                .Select(g => new
+                {
+                    fecha = g.Key,
+                    turnos = g.Count(),
+                    pedidosPagados = g.Sum(x => x.cantidadPedidosPagados),
+                    totalAlmuerzos = g.Sum(x => x.totalAlmuerzosVendidos),
+                    totalRecaudado = g.Sum(x => x.totalRecaudado)
+                })
+                .OrderByDescending(x => x.fecha)
+                .ToList();
+
+            var resumenSemanal = turnosDto
+                .GroupBy(t => InicioSemanaLunes(t.fechaLocal))
+                .Select(g => new
+                {
+                    semanaInicio = g.Key.ToString("yyyy-MM-dd"),
+                    semanaFin = g.Key.AddDays(6).ToString("yyyy-MM-dd"),
+                    turnos = g.Count(),
+                    pedidosPagados = g.Sum(x => x.cantidadPedidosPagados),
+                    totalAlmuerzos = g.Sum(x => x.totalAlmuerzosVendidos),
+                    totalRecaudado = g.Sum(x => x.totalRecaudado)
+                })
+                .OrderByDescending(x => x.semanaInicio)
+                .ToList();
+
+            var usuarios = await _context.Usuarios
+                .Where(u => u.Activo)
+                .OrderBy(u => u.Nombre)
+                .Select(u => new
+                {
+                    id = u.Id,
+                    nombre = u.Nombre,
+                    rol = u.Rol.ToString()
+                })
+                .ToListAsync();
+
+            return Ok(new
+            {
+                resumenPeriodo = new
+                {
+                    totalTurnos = turnosDto.Count,
+                    totalPedidosPagados = turnosDto.Sum(t => t.cantidadPedidosPagados),
+                    totalAlmuerzos = turnosDto.Sum(t => t.totalAlmuerzosVendidos),
+                    totalRecaudado = turnosDto.Sum(t => t.totalRecaudado),
+                    porMetodoPago = new
+                    {
+                        efectivo = turnosDto.Sum(t => t.porMetodoPago.efectivo),
+                        transferencia = turnosDto.Sum(t => t.porMetodoPago.transferencia),
+                        tarjeta = turnosDto.Sum(t => t.porMetodoPago.tarjeta),
+                        mixto = turnosDto.Sum(t => t.porMetodoPago.mixto)
+                    }
+                },
+                resumenDiario,
+                resumenSemanal,
+                turnos = turnosDto,
+                usuarios
+            });
+        }
+
+        private static DateTime InicioSemanaLunes(DateTime fechaLocal)
+        {
+            int diff = (7 + (fechaLocal.DayOfWeek - DayOfWeek.Monday)) % 7;
+            return fechaLocal.Date.AddDays(-diff);
         }
 
         private async Task<object> ConstruirResumenTurnoAsync(Turno turno)
@@ -267,5 +452,6 @@ namespace RestauranteApi.Controllers
             };
         }
     }
+
     public record CerrarTurnoDto(string? ObservacionesCierre);
 }

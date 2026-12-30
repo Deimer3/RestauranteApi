@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RestauranteApi.Data;
 using RestauranteApi.Models;
+using Microsoft.AspNetCore.Authorization;
 
 namespace RestauranteApi.Controllers
 {

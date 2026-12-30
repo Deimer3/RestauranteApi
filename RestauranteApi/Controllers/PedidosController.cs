@@ -5,6 +5,7 @@ using RestauranteApi.Data;
 using RestauranteApi.DTOs;
 using RestauranteApi.Hubs;
 using RestauranteApi.Models;
+using Microsoft.AspNetCore.Authorization;
 
 namespace RestauranteApi.Controllers
 {
