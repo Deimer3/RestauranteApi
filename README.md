@@ -1,114 +1,130 @@
 # Sistema POS y KDS para Restaurantes
 
-Sistema web full-stack de **Punto de Venta (POS)** y **Pantalla de Cocina (KDS - Kitchen Display System)** diseñado para gestionar la operación diaria de un restaurante en tiempo real: desde la toma de pedidos en mesa o para llevar, hasta la preparación por plato en cocina, el control de disponibilidad del menú y la facturación.
+Aplicación web de **Punto de Venta (POS)** y **Pantalla de Cocina (KDS)** pensada para llevar el control diario de un restaurante en tiempo real: desde que el mesero toma el pedido en la mesa o para llevar, hasta que cocina lo prepara plato por plato, se maneja la disponibilidad del menú, se cobra, se cierra el turno y se revisa el historial de caja según el rol de cada persona.
 
 ---
 
-## Funcionalidades principales y propósito
+## ¿Qué hace cada módulo y para qué sirve?
 
-| Módulo | ¿Qué hace? | ¿Para qué sirve en la operación? |
+| Módulo | ¿Qué hace? | ¿Por qué es útil en el día a día? |
 | :--- | :--- | :--- |
-| **Toma de Pedidos (POS)** | Permite registrar pedidos por mesa o para llevar (con nombre del cliente), personalizar platos excluyendo ingredientes y agregar notas para cocina. | Agiliza el trabajo de los meseros, evita errores en comandas escritas a mano y consolida consumos adicionales en una sola cuenta por mesa. |
-| **Pantalla de Cocina (KDS)** | Muestra los pedidos entrantes en tiempo real con alertas sonoras, resaltando exclusiones (`Sin: ...`) y observaciones de cada plato. | Elimina las comandas en papel, reduce tiempos muertos y coordina la salida de platos entre cocina y salón. |
-| **Seguimiento Individual por Plato** | Cada plato dentro de un pedido maneja su propio ciclo de vida (`EnPreparacion` → `Listo` → `Entregado` / `Cancelado`). | Permite entregar platos conforme van saliendo sin bloquear toda la mesa; el estado general del pedido se recalcula automáticamente. |
-| **Cancelaciones con Validación Operativa** | Permite cancelar platos individuales o cuentas completas mediante modales de confirmación propios. | Evita pérdidas de caja: si al menos un plato ya fue marcado como `Entregado`, el sistema bloquea la cancelación total de la cuenta y obliga a facturar lo entregado. Si se cancelan todos los platos activos, libera la mesa automáticamente. |
-| **Disponibilidad del Menú en Tiempo Real** | Vista dedicada para activar o marcar platos como **Agotados** con un clic. | Cuando se acaba un insumo en cocina, el plato se bloquea al instante en la pantalla de todos los meseros sin recargar la página. |
-| **Facturación y Cobro** | Genera la factura filtrando automáticamente los platos cancelados, permite elegir método de pago (`Efectivo`, `Transferencia`, `Tarjeta`) e imprimir recibo. | Garantiza transparencia al cliente (el detalle coincide exacto con el total) y libera la mesa al confirmar el pago. |
-| **Turnos y Relevo de Meseros** | Controla el turno activo y permite realizar relevos entre meseros manteniendo trazabilidad de quién atiende cada pedido. | Facilita el control administrativo entre cambios de jornada sin perder cuentas abiertas. |
-| **Accesibilidad y UX** | Interfaz adaptable con modo claro y oscuro bajo estándares de contraste W3C, avisos en pantalla y atajos rápidos. | Reduce la fatiga visual en jornadas largas y mantiene legibilidad tanto en salones iluminados como en cocinas con poca luz. |
+| **Roles y seguridad con JWT** | Al entrar con el PIN se genera un token JWT con el rol de la persona (`Administrador`, `Cajero`, `Mesero`, `Cocinero`) y se guarda la sesión en `localStorage`. | Cada quien ve solo lo que necesita y no pierde la sesión si recarga la página con `F5`: cocina entra directo a sus comandas y al menú, los meseros toman y entregan pedidos sin tocar caja, y solo Cajero o Administrador cobran, cierran turno y consultan el historial. |
+| **Toma de Pedidos (POS)** | Registra pedidos por mesa o para llevar (con nombre del cliente), deja quitar ingredientes y agregar notas para cocina. | Agiliza el servicio, evita errores de comandas a mano y junta los pedidos adicionales en una sola cuenta por mesa. |
+| **Pantalla de Cocina (KDS)** | Muestra los pedidos apenas entran, con alerta sonora y resaltando qué ingredientes quitar (`Sin: ...`) y las observaciones. | Quita el papel de la cocina, ahorra tiempo y mantiene coordinados a los cocineros con el salón. |
+| **Seguimiento por plato** | Cada plato tiene su propio estado (`EnPreparacion` → `Listo` → `Entregado` / `Cancelado`). | Permite ir sacando los platos a medida que están listos sin frenar toda la mesa; el estado general del pedido se actualiza solo. |
+| **Cancelaciones controladas** | Permite cancelar platos sueltos o pedidos completos usando modales propios de confirmación. | Cuida la caja: si un plato ya fue marcado como `Entregado`, no deja cancelar toda la cuenta para obligar a cobrar lo que ya se sirvió. Si se cancela el último plato activo, la mesa vuelve a quedar libre sola. |
+| **Disponibilidad del menú** | Permite marcar platos como **Agotados** o **Disponibles** con un clic. | Si se acaba algo en cocina, se bloquea al instante en la pantalla de todos los meseros sin tener que recargar. |
+| **Facturación y cobro** | Arma la factura quitando automáticamente los platos cancelados, deja escoger cómo pagan (`Efectivo`, `Transferencia`, `Tarjeta`) e imprimir el comprobante. | Lo que ve el cliente coincide exacto con lo que se cobra y la mesa se libera apenas se confirma el pago. |
+| **Turnos y relevo de meseros** | Pasa las mesas abiertas al mesero que entra, verificando que el PIN saliente sí sea el de quien tiene la sesión abierta y evitando pasar turnos de salón a cocina. | Permite cambiar de turno sin perder cuentas activas y evita relevos al revés o por error. |
+| **Cierre de turno (Corte Z)** | Revisa que no queden pedidos pendientes, muestra cuánto entró por cada método de pago, cuántos almuerzos se vendieron, las cancelaciones y los platos vendidos, listo para imprimir o guardar en PDF. | Facilita cuadrar caja al final del turno sin dejar cuentas colgadas. |
+| **Historial de turnos cerrados** | Deja buscar cortes anteriores por fecha o por mesero/cajero, ver acumulados **por día y por semana** y volver a imprimir cualquier cierre pasado. | Sirve para revisar cómo estuvieron las ventas de días o semanas anteriores sin tener que entrar a la base de datos. |
+| **Interfaz y accesibilidad** | Tiene modo claro y oscuro con buen contraste, avisos claros en pantalla, cierre de modales con `Escape` y vista limpia para imprimir. | Cansa menos la vista en jornadas largas y hace que las facturas y reportes salgan en negro sobre blanco al imprimir, incluso si usas modo oscuro. |
 
 ---
 
 ## Arquitectura del sistema
 
-El proyecto utiliza una **arquitectura Cliente-Servidor desacoplada orientada a eventos en tiempo real**:
+El sistema separa el frontend del backend y trabaja con actualizaciones en tiempo real:
 
 ```text
-┌─────────────────────────────────────────────┐
-│        Frontend SPA (React + Vite)          │
-│  [Nuevo Pedido] [Activos] [Cocina] [Menú]   │
-└──────────────┬─────────────────▲────────────┘
-               │ HTTP / REST     │ WebSockets (SignalR)
-               │ (JSON)          │ NuevoPedido / EstadoActualizado / MenuActualizado
-┌──────────────▼─────────────────┴────────────┐
-│       Backend API (ASP.NET Core / C#)       │
-│  Controllers  │  PedidosHub  │  EF Core     │
-└──────────────────────┬──────────────────────┘
-                       │ Npgsql / SQL
-┌──────────────────────▼──────────────────────┐
-│           Base de Datos (PostgreSQL)        │
-│   Tablas relacionales + JSONB + Computed    │
-└─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────┐
+│              Frontend SPA (React + Vite)                 │
+│ [Nuevo] [Activos] [Cocina] [Menú] [Cierre] [Historial]   │
+└──────────────────┬───────────────────────▲───────────────┘
+                   │ HTTP / REST + JWT     │ WebSockets (SignalR + JWT)
+                   │ (JSON)                │ NuevoPedido / EstadoActualizado / MenuActualizado
+┌──────────────────▼───────────────────────┴───────────────┐
+│            Backend API (ASP.NET Core / C#)               │
+│  Controllers │ JwtService │ PedidosHub │ EF Core         │
+└──────────────────────────────┬───────────────────────────┘
+                               │ Npgsql / SQL
+┌──────────────────────────────▼───────────────────────────┐
+│               Base de Datos (PostgreSQL)                 │
+│       Tablas relacionales + ENUM + JSONB + Computed      │
+└──────────────────────────────────────────────────────────┘
 ```
 
-### Stack tecnológico
-* **Backend (`RestauranteApi/`):** ASP.NET Core (.NET), C#, Entity Framework Core, SignalR (`PedidosHub`) para sincronización bidireccional en tiempo real.
-* **Base de Datos (`restaurante_db`):** PostgreSQL con modelado relacional normalizado, soporte híbrido con columnas `jsonb` (para listas dinámicas de ingredientes excluidos) y columnas calculadas en base de datos (`subtotal`). Las credenciales locales se protegen mediante `dotnet user-secrets`.
-* **Frontend (`restaurante-web/`):** React.js con Vite, cliente oficial de SignalR (`@microsoft/signalr`) y CSS modular con variables para temas claro/oscuro.
+### ¿Qué tecnologías se usaron y por qué?
+
+* **ASP.NET Core (.NET 8) y Entity Framework Core (Backend):** Se escogió porque C# es fuerte en tipado, rinde muy bien cuando hay varias peticiones al tiempo y ya trae todo integrado para hacer la API, manejar permisos por rol, correr transacciones (por ejemplo, que el relevo transfiera pedidos y cierre el turno en un solo paso seguro) y levantar SignalR en el mismo servidor.
+* **PostgreSQL con `ENUM`, `JSONB` y columnas calculadas:** Como aquí se maneja plata, turnos y cuentas, hacía falta una base relacional confiable. Se usaron `ENUM` para que los estados en la base coincidan exacto con los del código (`Enums.cs`), `JSONB` para guardar ingredientes incluidos/excluidos sin llenar la base de tablas extra, y `subtotal` calculado directo en PostgreSQL para evitar descuadres.
+* **SignalR (`PedidosHub`):** En un restaurante no sirve que cocina o los meseros tengan que darle `F5` a cada rato. Con SignalR la app avisa al instante cuando entra un pedido, cuando sale un plato o cuando se agota algo del menú.
+* **JWT (`JwtService`) + permisos en backend y frontend:** Se usó JWT para autenticar cada petición de la API y la conexión de SignalR sin guardar sesiones en memoria del servidor. Además, los permisos no se quedaron solo en ocultar botones en React: el backend también revisa el rol con `[Authorize(Roles = "...")]` y valida el usuario real del token (por ejemplo, para que nadie pueda hacer un relevo usando el PIN de otro compañero).
+* **`dotnet user-secrets`:** Se usó para guardar la conexión a PostgreSQL y la clave `Jwt:Key` de forma local y no subir contraseñas ni claves a GitHub.
+* **React + Vite y `localStorage` (Frontend):** React facilita manejar pantallas que cambian todo el tiempo (carrito, pedidos activos, modales y vistas según el rol), Vite hace que el desarrollo sea rápido y `localStorage` evita que el usuario pierda su sesión si recarga la página por accidente.
+* **CSS nativo con `@media print`:** Mantiene la app liviana sin meter librerías pesadas y permite ajustar el diseño al imprimir para que los PDFs de facturas y cierres salgan limpios sobre fondo blanco.
 
 ### Estructura del repositorio
 ```text
 ProyectosRestaurante/
-├── RestauranteApi/          # API REST, modelos EF Core y Hub de SignalR
-│   ├── Controllers/         # MesaController, PedidosController, PlatosController, TurnosController
-│   ├── Data/                # RestauranteDbContext
-│   ├── DTOs/                # Objetos de transferencia de datos
-│   ├── Hubs/                # PedidosHub (eventos en tiempo real)
-│   └── Models/              # Entidades de dominio (Pedido, PedidoDetalle, Plato, Mesa, Turno)
-└── restaurante-web/         # Aplicación cliente en React
+├── RestauranteApi/               # API REST, modelos EF Core, JWT y Hub de SignalR
+│   ├── Controllers/              # MesaController, PedidosController, TurnosController
+│   ├── Data/                     # RestauranteDbContext
+│   ├── DTOs/                     # Objetos de transferencia de datos
+│   ├── Hubs/                     # PedidosHub (eventos en tiempo real)
+│   ├── Models/                   # Entidades.cs y Enums.cs
+│   ├── Services/                 # JwtService.cs (generación de tokens JWT)
+│   └── Program.cs                # Configuración de Npgsql, JWT, CORS y SignalR
+└── restaurante-web/              # Aplicación cliente en React
     └── src/
-        ├── App.jsx          # Vistas POS, Activos, Menú, Relevo y modales
-        ├── CocinaKds.jsx    # Vista dedicada de cocina (KDS)
-        └── App.css          # Estilos y temas claro/oscuro
+        ├── components/
+        │   └── CocinaKds.jsx     # Vista dedicada de cocina (KDS)
+        ├── App.jsx               # Vistas POS, Activos, Menú, Relevo, Cierre, Historial y modales
+        └── App.css               # Estilos, temas claro/oscuro e impresión
 ```
 
 ---
 
-## Estrategia de versionamiento y flujo de trabajo (Git)
+## Cómo se manejan las versiones (Git)
 
-El proyecto sigue **Versionado Semántico (`vMAJOR.MINOR.PATCH`)** combinado con un flujo de **ramas por funcionalidad (*Feature Branch Workflow*)**:
+Se trabaja con **Versionado Semántico (`vMAJOR.MINOR.PATCH`)** y ramas por módulo:
 
-1. **Rama `main` estable:** Solo contiene versiones probadas y compilando sin errores.
-2. **Desarrollo aislado:** Cada módulo nuevo se construye en una rama temporal (`feat/<nombre-funcionalidad>`), por ejemplo `feat/pantalla-cocina` o `feat/cancelaciones-y-menu`.
-3. **Integración y limpieza:** Una vez verificadas las pruebas funcionales (backend + frontend), la rama se fusiona en `main` mediante `git merge` y se elimina la rama temporal.
-4. **Hitos etiquetados (*Tags*):** Cada entregable relevante se marca con una etiqueta anotada (`git tag -a vX.Y.Z -m "..."`) que preserva el historial exacto de cada versión en GitHub sin sobrescribir las anteriores.
+1. **`main` siempre estable:** Solo se sube código que ya se probó y compila bien.
+2. **Una rama por funcionalidad:** Cada módulo se hace aparte (`feat/pantalla-cocina`, `feat/cancelaciones-y-menu`, `feat/cierre-de-turno`, `feat/roles-jwt-historial`).
+3. **Merge y limpieza:** Cuando todo funciona en backend y frontend, se une a `main` con `git merge` y se borra la rama temporal.
+4. **Tags por versión:** Cada entrega queda guardada con `git tag -a vX.Y.Z -m "..."` para tener el historial claro en GitHub.
 
 ---
 
 ## Historial de versiones (Changelog)
 
+### `v0.6.0` — Roles, login con JWT e historial de turnos cerrados
+* **Se agregaron roles de acceso para ordenar quién puede hacer qué:** Ahora el sistema distingue entre `Administrador`, `Cajero`, `Mesero` y `Cocinero`, tanto en los endpoints del backend como en las pestañas del frontend. Por ejemplo, el cocinero entra directo a Cocina y Menú, el mesero no puede cobrar ni cerrar caja, y solo Cajero o Admin ven cierre e historial.
+* **Se sumó autenticación con JWT y sesión persistente:** Al abrir turno o hacer relevo se genera un token JWT (que también autentica SignalR) y se guarda en `localStorage` para que al darle `F5` no te saque al login.
+* **Se blindó el relevo de turno:** Ahora se valida que el PIN saliente sí pertenezca a la persona que tiene la sesión abierta, no deja pasar un turno de salón a un cocinero y limpia las casillas automáticamente si hay un error.
+* **Se agregó el historial de turnos cerrados:** Nueva vista y endpoint `GET /api/Turnos/historial` para filtrar cierres pasados por fecha o usuario, ver totales agrupados por día y por semana (en hora de Colombia, UTC-5) y reimprimir cualquier reporte anterior en PDF.
+
 ### `v0.5.0` — Cierre de turno y arqueo de caja (Corte Z)
-* **Resumen y cierre de turno en backend:** Nuevos endpoints en `TurnosController` (`GET /api/turnos/{id}/resumen` y `POST /api/turnos/{id}/cerrar`) con validación que impide cerrar si existen pedidos activos sin cobrar o cancelar.
-* **Arqueo financiero y de cocina:** Desglose de recaudo por método de pago (`Efectivo`, `Transferencia`, `Tarjeta`, `Mixto`), conteo de pedidos pagados, almuerzos del día, cancelaciones y tabla agrupada de platos vendidos (excluyendo ítems cancelados).
-* **Impresión de corte y cierre de sesión:** Vista dedicada de **Cierre de Turno** con pre-corte y reporte final optimizados para impresión/PDF en tema claro, observaciones de cierre y salida limpia para iniciar el siguiente turno.
+* **Resumen y cierre de turno en backend:** Se crearon los endpoints `GET /api/turnos/{id}/resumen` y `POST /api/turnos/{id}/cerrar` validando que no existan pedidos activos sin cobrar o cancelar.
+* **Arqueo de caja y cocina:** Muestra el total por método de pago (`Efectivo`, `Transferencia`, `Tarjeta`, `Mixto`), pedidos pagados, almuerzos del día, cancelaciones y tabla de platos vendidos (sin contar los cancelados).
+* **Impresión del corte:** Vista de **Cierre de Turno** con pre-corte y reporte final listos para imprimir en PDF con fondo claro, observaciones de cierre y salida limpia para el siguiente turno.
 
-### `v0.4.0` — Cancelaciones operativas y gestión de menú en tiempo real
-* **Cancelación por plato y por cuenta:** Nuevos endpoints en `PedidosController` (`PATCH /api/Pedidos/detalles/{detalleId}/estado` con estado `Cancelado` y `PATCH /api/Pedidos/{id}/cancelar`) con recálculo automático del total y liberación de mesa cuando no quedan platos activos.
-* **Regla de negocio para platos entregados:** Bloqueo en backend y frontend para impedir cancelar una cuenta completa si ya tiene al menos un plato en estado `Entregado`.
-* **Modales propios de confirmación:** Reemplazo de alertas nativas del navegador por modales integrados al tema de la app, con advertencia especial al cancelar el último plato activo de una mesa.
-* **Factura limpia:** Filtrado automático de ítems cancelados en la vista previa y recibo de facturación.
-* **Control de disponibilidad del menú:** Endpoint `PATCH /api/Platos/{id}/disponibilidad`, vista **Menú** y evento SignalR `MenuActualizado` para bloquear platos agotados al instante en la toma de pedidos.
+### `v0.4.0` — Cancelaciones y menú en tiempo real
+* **Cancelación por plato y por pedido:** Endpoints en `PedidosController` que recalculan el total automáticamente y liberan la mesa si no quedan platos activos.
+* **Protección para platos entregados:** No deja cancelar una cuenta completa si al menos un plato ya fue marcado como `Entregado`.
+* **Modales propios y factura limpia:** Se cambiaron las alertas del navegador por modales propios del sistema y se filtraron los platos cancelados en la factura.
+* **Disponibilidad del menú:** Endpoint `PATCH /api/Platos/{id}/disponibilidad`, vista **Menú** y evento SignalR `MenuActualizado` para marcar platos agotados en vivo.
 
-### `v0.3.0` — Pantalla de Cocina (KDS) y seguimiento individual por plato
-* **Vista de Cocina (`CocinaKds.jsx`):** Tablero en tiempo real para visualizar comandas activas con alerta sonora al recibir nuevos pedidos vía SignalR (`PedidosHub`).
-* **Estado individual por plato:** Incorporación del campo `Estado` en `PedidoDetalle` (`EnPreparacion`, `Listo`, `Entregado`) para despachar platos de forma independiente y actualizar automáticamente el estado global del pedido.
-* **Cuenta unificada por mesa:** Consolidación de múltiples rondas de pedidos en la misma cuenta activa de la mesa.
+### `v0.3.0` — Pantalla de Cocina (KDS) y estado por plato
+* **Vista de Cocina (`CocinaKds.jsx`):** Tablero en tiempo real con sonido de alerta cuando llegan pedidos nuevos por SignalR.
+* **Estado por cada plato:** Se agregó `Estado` en `PedidoDetalle` (`EnPreparacion`, `Listo`, `Entregado`) para despachar platos uno por uno y actualizar solos el estado del pedido.
+* **Cuenta unificada por mesa:** Si una mesa pide algo más, se suma a la misma cuenta activa.
 
 ### `v0.2.0` — Facturación, pedidos para llevar, relevos y accesibilidad
-* **Facturación y pagos:** Modal de factura con cálculo de totales, soporte para impresión y selección de método de pago (`Efectivo`, `Transferencia`, `Tarjeta`).
-* **Pedidos para llevar:** Flujo diferenciado sin asignación de mesa con registro de nombre de cliente.
-* **Gestión y relevo de turnos:** Control de mesero activo y transferencia de turno sin interrumpir el servicio.
-* **Mejoras de interfaz:** Implementación de modo claro y oscuro con contraste W3C y flujo optimizado con teclado.
+* **Facturación y pagos:** Modal de factura con total, impresión y selección de método de pago (`Efectivo`, `Transferencia`, `Tarjeta`).
+* **Pedidos para llevar:** Flujo sin mesa registrando el nombre del cliente.
+* **Turnos y relevo:** Transferencia de mesas activas entre meseros sin frenar el servicio.
+* **Mejoras de interfaz:** Modo claro y oscuro con contraste W3C y soporte para teclado.
 
-### `v0.1.0` — Arquitectura base y núcleo del POS
-* **Modelado de base de datos:** Esquema inicial en PostgreSQL (`mesas`, `platos`, `pedidos`, `pedido_detalles`, `turnos`) conectado con Entity Framework Core.
-* **API y cliente inicial:** Endpoints base de consulta de mesas, platos y creación de pedidos con personalización de ingredientes excluidos (`jsonb`) y observaciones.
+### `v0.1.0` — Base del proyecto y núcleo del POS
+* **Base de datos inicial:** Tablas en PostgreSQL (`mesas`, `platos`, `pedidos`, `pedido_detalles`, `turnos`) conectadas con Entity Framework Core.
+* **API y frontend base:** Consulta de mesas y platos, y toma de pedidos con personalización de ingredientes (`jsonb`) y observaciones.
 
 ---
 
-## ⚙️ Ejecución en entorno local
+## ⚙️ Cómo correr el proyecto en local
 
-### Requisitos previos
+### Requisitos
 * [.NET SDK](https://dotnet.microsoft.com/) (8.0 o superior)
 * [Node.js](https://nodejs.org/) (18 o superior)
 * [PostgreSQL](https://www.postgresql.org/)
@@ -117,10 +133,13 @@ El proyecto sigue **Versionado Semántico (`vMAJOR.MINOR.PATCH`)** combinado con
 ```powershell
 cd RestauranteApi
 
-# Configurar la cadena de conexión de forma segura (sin exponer credenciales en appsettings.json)
+# Guardar secretos locales (no se suben a GitHub)
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=restaurante_db;Username=TU_USUARIO;Password=TU_PASSWORD"
+dotnet user-secrets set "Jwt:Key" "TU_CLAVE_SECRETA_DE_MINIMO_32_CARACTERES"
+dotnet user-secrets set "Jwt:Issuer" "RestauranteApi"
+dotnet user-secrets set "Jwt:Audience" "RestauranteWeb"
 
-# Ejecutar la API
+# Correr la API
 dotnet run
 ```
 
@@ -130,4 +149,4 @@ cd restaurante-web
 npm install
 npm run dev
 ```
-La aplicación estará disponible por defecto en `http://localhost:5173`.
+Con eso ya queda corriendo en `http://localhost:5173`.
